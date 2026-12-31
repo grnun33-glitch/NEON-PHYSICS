@@ -15,8 +15,7 @@ body{
 header{padding:22px 10px}
 h1{
  font-size:clamp(34px,7vw,65px);margin:5px;
- letter-spacing:5px;
- color:#54f7ed;
+ letter-spacing:5px;color:#54f7ed;
  text-shadow:0 0 15px #00e5ff,0 0 35px #00aaff
 }
 .subtitle{color:#aaa;margin:10px}
@@ -39,8 +38,7 @@ button.active{background:#087d88;border-color:#52ffff}
 }
 .mode{
  padding:20px 12px;background:#15192b;
- border:1px solid #303a58;border-radius:15px;
- cursor:pointer
+ border:1px solid #303a58;border-radius:15px;cursor:pointer
 }
 .mode:hover{border-color:#45f5ff;background:#1b2940}
 .mode .emoji{font-size:40px}
@@ -56,8 +54,7 @@ canvas{
 }
 .stats{
  display:flex;justify-content:center;gap:25px;
- flex-wrap:wrap;color:#54f5ec;font-weight:bold;
- padding:10px
+ flex-wrap:wrap;color:#54f5ec;font-weight:bold;padding:10px
 }
 .controls{display:flex;justify-content:center;flex-wrap:wrap}
 .small{font-size:12px;color:#929bb5}
@@ -91,13 +88,13 @@ footer{color:#666;padding:25px;font-size:12px}
    <div class="mode" onclick="startGame('challenge')">
     <div class="emoji">🔵</div>
     <h3>CIRCLE CHALLENGE</h3>
-    <p>Keep your ball bouncing inside the circle and beat your bounce record.</p>
+    <p>Every wall bounce makes your ball bigger. How large can it grow?</p>
     <button>PLAY</button>
    </div>
    <div class="mode" onclick="startGame('strings')">
     <div class="emoji">✨</div>
     <h3>STRING EXPERIMENT</h3>
-    <p>Every bounce creates a glowing string. Build an incredible web of lines.</p>
+    <p>The glowing string follows the ball and creates new anchors at every bounce.</p>
     <button>PLAY</button>
    </div>
   </div>
@@ -171,12 +168,23 @@ let lastTime=0;
 let frame=0;
 let earned=0;
 let gameOver=false;
+let circleRotation=0;
 
 const titles={
  multiply:"🌈 NEON MULTIPLY",
  challenge:"🔵 CIRCLE CHALLENGE",
  strings:"✨ STRING EXPERIMENT"
 };
+
+const growthColors=[
+ "#00ffee",
+ "#27a5ff",
+ "#8b5cff",
+ "#ff00a8",
+ "#ff7135",
+ "#ffff00",
+ "#36ff45"
+];
 
 function save(){
  localStorage.setItem(SAVE,JSON.stringify({
@@ -200,27 +208,37 @@ function openShop(){
  document.getElementById("menu").style.display="none";
  document.getElementById("shop").style.display="block";
 }
+
 function closeShop(){
  document.getElementById("shop").style.display="none";
  document.getElementById("menu").style.display="block";
 }
 
 function makeBall(x,y,vx,vy,color=ballColor){
- return {x,y,vx,vy,color,r:BALL_RADIUS,trail:[]};
+ return {
+  x,y,vx,vy,color,
+  r:BALL_RADIUS,
+  trail:[],
+  // NEW: Each ball has a string anchor that stays connected to it.
+  stringAnchor:{x,y}
+ };
 }
 
 function startGame(selected){
  mode=selected;
+
  document.getElementById("menu").style.display="none";
  document.getElementById("shop").style.display="none";
  document.getElementById("gameScreen").style.display="block";
+
  document.getElementById("modeTitle").textContent=titles[mode];
 
  const descriptions={
- multiply:"One ball escapes through the opening and creates three new balls!",
- challenge:"Try to get as many bounces as possible.",
- strings:"Each bounce creates a permanent glowing string."
+  multiply:"The circle spins! Reach the moving opening to create three new balls!",
+  challenge:"Every wall bounce makes your ball bigger and changes its neon color!",
+  strings:"A glowing string stays attached to the ball and follows it. Every bounce creates a new anchor!"
  };
+
  document.getElementById("instructions").textContent=descriptions[mode];
 
  resetGame();
@@ -228,18 +246,20 @@ function startGame(selected){
 
 function resetGame(){
  cancelAnimationFrame(animation);
+
  balls=[];
  strings=[];
  bounces=0;
  escaped=0;
  earned=0;
  frame=0;
+ circleRotation=0;
  paused=false;
  gameOver=false;
 
  balls.push(makeBall(
- CENTER,CENTER-100,
- 3.4,3.1
+  CENTER,CENTER-100,
+  3.4,3.1
  ));
 
  if(mode==="multiply"){
@@ -253,17 +273,24 @@ function resetGame(){
  }
 
  document.getElementById("pauseBtn").textContent="⏸ PAUSE";
+
  running=true;
  lastTime=0;
+
  updateStats();
+ draw();
+
  animation=requestAnimationFrame(loop);
 }
 
 function togglePause(){
  if(!running)return;
+
  paused=!paused;
+
  document.getElementById("pauseBtn").textContent=
  paused?"▶ RESUME":"⏸ PAUSE";
+
  if(!paused){
   lastTime=0;
   animation=requestAnimationFrame(loop);
@@ -273,30 +300,45 @@ function togglePause(){
 function goMenu(){
  running=false;
  cancelAnimationFrame(animation);
+
  document.getElementById("gameScreen").style.display="none";
  document.getElementById("menu").style.display="block";
+
  save();
 }
 
 function updateStats(){
  document.getElementById("statOne").textContent="Bounces: "+bounces;
- document.getElementById("statTwo").textContent="Balls: "+balls.length;
+
+ if(mode==="challenge" && balls[0]){
+  document.getElementById("statTwo").textContent=
+   "Ball size: "+Math.round(balls[0].r)+" / 65";
+ }else{
+  document.getElementById("statTwo").textContent=
+   "Balls: "+balls.length;
+ }
+
  document.getElementById("statThree").textContent="Coins: "+coins;
 }
 
 function addReward(){
  earned++;
  coins++;
+
  if(bounces>best)best=bounces;
+
  if(earned%5===0)save();
 }
 
 function spawnThree(x,y,angle){
  const colors=["#00ffee","#ff00a8","#ffff00","#8b5cff","#36ff45"];
+
  for(let i=0;i<3;i++){
   if(balls.length>=120)break;
+
   let a=angle+(i-1)*0.8+Math.random()*0.25;
   let speed=3.1+Math.random()*1.5;
+
   let ball=makeBall(
    x+Math.cos(a)*16,
    y+Math.sin(a)*16,
@@ -304,12 +346,14 @@ function spawnThree(x,y,angle){
    Math.sin(a)*speed,
    colors[(escaped+i)%colors.length]
   );
+
   balls.push(ball);
  }
 }
 
 function loop(time){
  if(!running||paused)return;
+
  const dt=lastTime?Math.min((time-lastTime)/16.67,2):1;
  lastTime=time;
  frame++;
@@ -322,6 +366,12 @@ function loop(time){
 }
 
 function updatePhysics(dt){
+
+ // NEON MULTIPLY: spin the circle.
+ if(mode==="multiply"){
+  circleRotation=normalizeAngle(circleRotation+0.012*dt);
+ }
+
  for(let i=balls.length-1;i>=0;i--){
   let b=balls[i];
 
@@ -329,6 +379,7 @@ function updatePhysics(dt){
   b.y+=b.vy*dt;
 
   b.trail.push({x:b.x,y:b.y});
+
   if(b.trail.length>12)b.trail.shift();
 
   let dx=b.x-CENTER;
@@ -338,30 +389,37 @@ function updatePhysics(dt){
 
   if(distance>=limit){
 
-   // NEON MULTIPLY: a gap in the circle lets balls escape.
    let angle=Math.atan2(dy,dx);
-   let opening=Math.abs(normalizeAngle(angle+Math.PI/2))<0.22;
+   let gapAngle=-Math.PI/2+circleRotation;
 
+   let opening=Math.abs(
+    normalizeAngle(angle-gapAngle)
+   )<0.22;
+
+   // NEON MULTIPLY: escaping balls multiply.
    if(mode==="multiply" && opening){
     escaped++;
     bounces++;
     addReward();
+
     spawnThree(b.x,b.y,angle+Math.PI/2);
     balls.splice(i,1);
     continue;
    }
 
-   // Reflect ball from circular boundary.
+   // Circular wall collision.
    let nx=dx/distance;
    let ny=dy/distance;
    let dot=b.vx*nx+b.vy*ny;
 
    if(dot>0){
+
     b.vx-=2*dot*nx;
     b.vy-=2*dot*ny;
 
     let speed=Math.hypot(b.vx,b.vy);
     let target=mode==="strings"?4.9:4.5;
+
     if(speed>0){
      b.vx=b.vx/speed*target;
      b.vy=b.vy/speed*target;
@@ -373,21 +431,45 @@ function updatePhysics(dt){
     bounces++;
     addReward();
 
+    // CIRCLE CHALLENGE: grow on every wall hit.
+    if(mode==="challenge"){
+
+     b.r=Math.min(65,b.r+1.5);
+
+     b.color=growthColors[
+      (bounces-1)%growthColors.length
+     ];
+
+     b.x=CENTER+nx*(RADIUS-b.r-1);
+     b.y=CENTER+ny*(RADIUS-b.r-1);
+    }
+
+    // STRING EXPERIMENT: create a new anchor at every bounce.
     if(mode==="strings"){
+     const anchorX=CENTER+nx*RADIUS;
+     const anchorY=CENTER+ny*RADIUS;
+
      strings.push({
-      x1:CENTER+nx*RADIUS,
-      y1:CENTER+ny*RADIUS,
-      x2:b.x,y2:b.y,
+      x1:anchorX,
+      y1:anchorY,
+      x2:b.x,
+      y2:b.y,
       color:b.color,
       alpha:1
      });
+
+     // The new string stays attached to the moving ball.
+     b.stringAnchor={
+      x:anchorX,
+      y:anchorY
+     };
+
      if(strings.length>500)strings.shift();
     }
    }
   }
  }
 
- // Keep the simulation from becoming too crowded.
  if(balls.length>120)balls.length=120;
  if(frame%300===0)save();
 }
@@ -401,7 +483,6 @@ function normalizeAngle(a){
 function draw(){
  ctx.clearRect(0,0,700,700);
 
- // Background.
  ctx.fillStyle="#05060c";
  ctx.fillRect(0,0,700,700);
 
@@ -409,16 +490,18 @@ function draw(){
  for(let i=0;i<35;i++){
   let x=(i*137)%700;
   let y=(i*251)%700;
+
   ctx.fillStyle="rgba(100,150,255,.13)";
   ctx.fillRect(x,y,2,2);
  }
 
- // String experiment lines.
+ // Permanent strings from previous bounces.
  if(mode==="strings"){
   for(let s of strings){
    ctx.beginPath();
    ctx.moveTo(s.x1,s.y1);
    ctx.lineTo(s.x2,s.y2);
+
    ctx.strokeStyle=s.color;
    ctx.globalAlpha=.48;
    ctx.lineWidth=1.3;
@@ -426,6 +509,28 @@ function draw(){
    ctx.shadowBlur=7;
    ctx.stroke();
   }
+
+  ctx.globalAlpha=1;
+  ctx.shadowBlur=0;
+ }
+
+ // NEW: Live strings that follow the moving ball.
+ if(mode==="strings"){
+  for(let b of balls){
+   if(!b.stringAnchor)continue;
+
+   ctx.beginPath();
+   ctx.moveTo(b.stringAnchor.x,b.stringAnchor.y);
+   ctx.lineTo(b.x,b.y);
+
+   ctx.strokeStyle=b.color;
+   ctx.globalAlpha=.95;
+   ctx.lineWidth=2.5;
+   ctx.shadowColor=b.color;
+   ctx.shadowBlur=14;
+   ctx.stroke();
+  }
+
   ctx.globalAlpha=1;
   ctx.shadowBlur=0;
  }
@@ -434,7 +539,11 @@ function draw(){
  ctx.beginPath();
 
  if(mode==="multiply"){
-  ctx.arc(CENTER,CENTER,RADIUS,-Math.PI/2+.22,Math.PI*1.5-.22);
+  ctx.arc(
+   CENTER,CENTER,RADIUS,
+   -Math.PI/2+.22+circleRotation,
+   Math.PI*1.5-.22+circleRotation
+  );
  }else{
   ctx.arc(CENTER,CENTER,RADIUS,0,Math.PI*2);
  }
@@ -446,72 +555,95 @@ function draw(){
  ctx.stroke();
  ctx.shadowBlur=0;
 
- // Opening indicators.
+ // Rotating escape label.
  if(mode==="multiply"){
+  const gapAngle=-Math.PI/2+circleRotation;
+
   ctx.fillStyle="#ff00b8";
   ctx.font="bold 14px Arial";
   ctx.textAlign="center";
-  ctx.fillText("ESCAPE",CENTER,CENTER-RADIUS-17);
+
+  ctx.fillText(
+   "ESCAPE",
+   CENTER+Math.cos(gapAngle)*(RADIUS+23),
+   CENTER+Math.sin(gapAngle)*(RADIUS+23)
+  );
  }
 
- // Ball trails.
+ // Balls and trails.
  for(let b of balls){
+
   for(let j=0;j<b.trail.length;j++){
    let p=b.trail[j];
+
    ctx.beginPath();
-   ctx.arc(p.x,p.y,b.r*(j/b.trail.length)*.8,0,Math.PI*2);
+   ctx.arc(
+    p.x,p.y,
+    b.r*(j/b.trail.length)*.8,
+    0,Math.PI*2
+   );
+
    ctx.fillStyle=b.color;
    ctx.globalAlpha=j/b.trail.length*.35;
    ctx.fill();
   }
+
   ctx.globalAlpha=1;
 
-  // Glowing ball.
+  // Glow expands along with the ball.
   let gradient=ctx.createRadialGradient(
-   b.x-b.r*.3,b.y-b.r*.3,1,b.x,b.y,b.r*2.2
+   b.x-b.r*.3,b.y-b.r*.3,1,
+   b.x,b.y,b.r*2.2
   );
+
   gradient.addColorStop(0,"white");
   gradient.addColorStop(.22,b.color);
   gradient.addColorStop(1,"transparent");
 
   ctx.beginPath();
   ctx.arc(b.x,b.y,b.r*2.2,0,Math.PI*2);
+
   ctx.fillStyle=gradient;
   ctx.shadowColor=b.color;
   ctx.shadowBlur=22;
   ctx.fill();
   ctx.shadowBlur=0;
 
+  // Main ball.
   ctx.beginPath();
   ctx.arc(b.x,b.y,b.r,0,Math.PI*2);
   ctx.fillStyle=b.color;
   ctx.fill();
  }
+
  ctx.globalAlpha=1;
 
- // Experiment title and counters.
+ // Mode title.
  ctx.fillStyle="white";
  ctx.font="bold 19px Arial";
  ctx.textAlign="center";
+
  ctx.fillText(
   mode==="multiply"?"1 ESCAPE = 3 MORE":
-  mode==="challenge"?"WILL IT FILL THE CIRCLE?":
-  "EVERY BOUNCE = 1 STRING",
+  mode==="challenge"?"WATCH YOUR BALL GROW!":
+  "THE STRING FOLLOWS THE BALL!",
   CENTER,45
  );
 
  if(paused){
   ctx.fillStyle="rgba(0,0,0,.65)";
   ctx.fillRect(0,0,700,700);
+
   ctx.fillStyle="white";
   ctx.font="bold 42px Arial";
   ctx.fillText("PAUSED",CENTER,CENTER);
  }
 }
 
-// Touch/click can give the ball a little extra momentum.
+// Touch/click gives balls a little extra momentum.
 canvas.addEventListener("pointerdown",()=>{
  if(!running||paused)return;
+
  for(let b of balls){
   b.vx*=1.04;
   b.vy*=1.04;
